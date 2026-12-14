@@ -1,0 +1,54 @@
+name: Pilot Codex development
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['.github/workflows/pilot-codex-dev.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pilot-codex-dev
+  cancel-in-progress: false
+jobs:
+  develop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9362ca1ebe88de241a7d3464d87e97095da0e048
+          persist-credentials: false
+      - name: Baseline checks
+        run: |
+          node --version
+          node verify.mjs
+      - name: Execute official Codex agent
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          model: gpt-5.3-codex
+          effort: low
+          sandbox: workspace-write
+          safety-strategy: drop-sudo
+          prompt: |
+            Perform only PILOT-003 REQUEST-001. Base is 9362ca1ebe88de241a7d3464d87e97095da0e048.
+            Add stats (zero additional args) to existing task tracker CLI/API, returning {total,pending,completed} integer counts. Missing DB returns all zeros; reuse validated loader; no writes even on invalid or corrupt data. Reject extra args. Preserve existing behavior.
+            Add tests/pilot-003.test.mjs covering empty DB, mixed statuses, corrupt bytes preserved, extra args rejected, and CLI subprocess JSON. Update README.md and add PILOT-003-REPORT.md recording request ID, base SHA, actual commands and outcomes. Run original verifier and new tests; fix failures.
+            Only edit src/tracker.mjs, src/cli.mjs, README.md, tests/pilot-003.test.mjs and PILOT-003-REPORT.md. Keep AGENTS.md, GOAL.md, tests/acceptance.test.mjs and verify.mjs unchanged. Do not modify workflows, permissions, credentials, Git settings, or other repos. No network, dependency installs, additional API calls from shell, push, merge, or retries outside this run. Stop when complete or blocked. Do not implement rename/reopen/search.
+      - name: Collect candidate patch only
+        shell: bash
+        run: |
+          set -eu
+          git add -N -- src/tracker.mjs src/cli.mjs README.md tests/pilot-003.test.mjs PILOT-003-REPORT.md
+          git diff HEAD --name-only | while IFS= read -r path; do
+            case "$path" in
+              src/tracker.mjs|src/cli.mjs|README.md|tests/pilot-003.test.mjs|PILOT-003-REPORT.md) ;;
+              *) echo 'Unexpected tracked change'; exit 1 ;;
+            esac
+          done
+          git diff --binary HEAD -- src/tracker.mjs src/cli.mjs README.md tests/pilot-003.test.mjs PILOT-003-REPORT.md > "$RUNNER_TEMP/pilot-candidate.patch"
+          test -s "$RUNNER_TEMP/pilot-candidate.patch"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pilot-codex-candidate
+          path: ${{ runner.temp }}/pilot-candidate.patch
+          retention-days: 1
