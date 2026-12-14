@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   repair:
+    if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -24,7 +25,7 @@ jobs:
           import os,json,pathlib,urllib.request,re
           req=json.loads(pathlib.Path("pilot-006/REPAIR_REQUEST.json").read_text())
           assert req["id"]=="PILOT-006-R1" and re.fullmatch("[a-f0-9]{40}",req["failed_sha"])
-          prompt="Write only the complete JavaScript module, no markdown. Export function countPending(tasks) returning the number of tasks whose done property is false. Empty array returns zero. Do not import modules or perform I/O. Existing faulty code: export function countPending(tasks) { return tasks.length; } Independent failing case: [{done:true},{done:false}] must return 1 not 2."
+          prompt="Write only the complete JavaScript module, no markdown. Export function countPending(tasks) returning the number of tasks whose done property is false. Empty array returns zero. Use a single return expression of the form tasks.filter(task => PREDICATE).length with the correct boolean predicate; no other statements, imports or I/O. Existing faulty code: export function countPending(tasks) { return tasks.length; } Independent failing case: [{done:true},{done:false}] must return 1 not 2."
           body={"model":"gpt-5.3-codex","input":prompt,"max_output_tokens":512,"reasoning":{"effort":"low"},"store":False}
           request=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(body).encode(),headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"],"Content-Type":"application/json"})
           with urllib.request.urlopen(request,timeout=90) as res: data=json.load(res)
@@ -40,3 +41,56 @@ jobs:
           name: pilot-006-repair-candidate
           path: ${{ runner.temp }}/pilot-006-repair.json
           retention-days: 2
+  publish:
+    needs: repair
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: pilot-001-completed
+          persist-credentials: false
+      - name: Retrieve exact repair artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name=="pilot-006-repair-candidate" and .expired==false)] | if length==1 then .[0].id else error("artifact mismatch") end')
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/repair.zip"
+      - name: Validate and test constrained code without credentials
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import os,json,pathlib,zipfile,re,subprocess
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(p/"repair.zip") as z:
+              assert z.namelist()==["pilot-006-repair.json"]
+              d=json.loads(z.read("pilot-006-repair.json"))
+          head=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          assert d["request"]["id"]=="PILOT-006-R1" and d["request"]["failed_sha"]==head
+          target=pathlib.Path("pilot-006/count-pending.mjs")
+          assert target.read_text()=="export function countPending(tasks) { return tasks.length; }\n"
+          code=d["candidate"].strip()
+          # Restrict this small experiment to a single pure predicate. Reject arbitrary generated code.
+          pattern=r"export\s+function\s+countPending\s*\(\s*tasks\s*\)\s*\{\s*return\s+tasks\.filter\(\s*\(?\s*([A-Za-z][A-Za-z0-9_]*)\s*\)?\s*=>\s*\1\.done\s*===\s*false\s*\)\.length\s*;?\s*\}"
+          assert re.fullmatch(pattern,code), "Candidate outside constrained grammar"
+          target.write_text(code+"\n")
+          pathlib.Path("pilot-006/RESULT.json").write_text(json.dumps({"id":d["request"]["id"],"failed_sha":head,"run_id":os.environ["GITHUB_RUN_ID"],"response_id":d["response_id"],"usage":d["usage"]},indent=2)+"\n")
+          PY
+          node --input-type=module -e "import assert from 'node:assert/strict'; import {countPending} from './pilot-006/count-pending.mjs'; assert.equal(countPending([]),0); assert.equal(countPending([{done:true},{done:false}]),1); assert.equal(countPending([{done:true}]),0); assert.equal(countPending([{done:false},{done:false}]),2); console.log('PILOT006_REPAIR_TESTS_PASS 4/4')"
+          node verify.mjs
+          node --test tests/pilot-003.test.mjs
+      - name: Publish validated repair to existing unmerged PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git add -- pilot-006/count-pending.mjs pilot-006/RESULT.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = "pilot-006/RESULT.json pilot-006/count-pending.mjs "
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'PILOT-006: validated API repair'
+          gh auth setup-git
+          git push origin HEAD:refs/heads/pilot-001-completed
+          git rev-parse HEAD
