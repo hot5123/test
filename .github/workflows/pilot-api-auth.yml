@@ -1,0 +1,24 @@
+name: Pilot API authentication
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['.github/workflows/pilot-api-auth.yml']
+permissions: {}
+jobs:
+  auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check API authentication without inference
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -eu
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo 'BLOCKED: repository Actions secret OPENAI_API_KEY is missing'
+            exit 1
+          fi
+          status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' --header "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models)
+          echo "OpenAI authentication HTTP status: $status"
+          test "$status" = 200
