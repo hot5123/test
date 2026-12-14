@@ -1,0 +1,42 @@
+name: PILOT-006 bounded repair
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['pilot-006/REPAIR_REQUEST.json']
+permissions:
+  contents: read
+concurrency:
+  group: pilot-006-repair-once
+  cancel-in-progress: false
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate bounded request and generate candidate
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,pathlib,urllib.request,re
+          req=json.loads(pathlib.Path("pilot-006/REPAIR_REQUEST.json").read_text())
+          assert req["id"]=="PILOT-006-R1" and re.fullmatch("[a-f0-9]{40}",req["failed_sha"])
+          prompt="Write only the complete JavaScript module, no markdown. Export function countPending(tasks) returning the number of tasks whose done property is false. Empty array returns zero. Do not import modules or perform I/O. Existing faulty code: export function countPending(tasks) { return tasks.length; } Independent failing case: [{done:true},{done:false}] must return 1 not 2."
+          body={"model":"gpt-5.3-codex","input":prompt,"max_output_tokens":512,"reasoning":{"effort":"low"},"store":False}
+          request=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(body).encode(),headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"],"Content-Type":"application/json"})
+          with urllib.request.urlopen(request,timeout=90) as res: data=json.load(res)
+          assert data["status"]=="completed"
+          result="".join(c["text"] for o in data["output"] if o.get("type")=="message" for c in o["content"] if c.get("type")=="output_text")
+          assert 0<len(result)<4096
+          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"pilot-006-repair.json"
+          out.write_text(json.dumps({"request":req,"response_id":data["id"],"usage":data["usage"],"candidate":result}))
+          print(json.dumps({"request":req,"response_id":data["id"],"usage":data["usage"]}))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pilot-006-repair-candidate
+          path: ${{ runner.temp }}/pilot-006-repair.json
+          retention-days: 2
