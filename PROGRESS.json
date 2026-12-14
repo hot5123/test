@@ -1,0 +1,38 @@
+{
+  "project": "PILOT-001",
+  "baselineCommit": "09ab6336efd7503c03255f0b01167799f6726a15",
+  "node": "v24.22.3",
+  "milestones": {
+    "baseline": "complete",
+    "implementation": "complete",
+    "tests": "complete",
+    "documentation": "complete",
+    "report": "complete"
+  },
+  "baseline": {
+    "command": "node --test tests/acceptance.test.mjs",
+    "exitCode": 1,
+    "passed": 2,
+    "failed": 5,
+    "failures": {
+      "add trims and assigns increasing IDs": "Not implemented",
+      "complete is durable and idempotent": "Not implemented",
+      "invalid commands never change database": "Not implemented",
+      "corrupt data rejected and preserved": "Missing expected exception.",
+      "CLI persists across real separate processes": "Not implemented (exit 1)"
+    }
+  },
+  "acceptance": {
+    "command": "node --test tests/acceptance.test.mjs",
+    "exitCode": 0,
+    "passed": 7,
+    "failed": 0
+  },
+  "verification": {
+    "command": "node verify.mjs",
+    "exitCode": 0,
+    "result": "PASS"
+  },
+  "protectedFilesUnchanged": true,
+  "blockers": []
+}

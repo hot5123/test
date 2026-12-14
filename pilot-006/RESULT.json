@@ -1,0 +1,22 @@
+{
+  "id": "PILOT-006-R1",
+  "failed_sha": "d7da034831005964a92b955365ffb22ef61f4cb8",
+  "run_id": "49209220580",
+  "response_id": "resp_05a1b5e4d60ff85e016b1f69e7729087d081c35605b046728c",
+  "usage": {
+    "input_tokens": 107,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 24,
+    "output_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "total_tokens": 131
+  }
+}

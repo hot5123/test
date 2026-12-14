@@ -1,0 +1,35 @@
+{
+  "id": "PILOT-008-R1",
+  "base": "1568c3704bd5aedeb2ea50dcd2be2f129caa757f",
+  "run_id": "49210392969",
+  "acceptance_sha256": "d8ea3ffdace5815d0f53563dd60f1bed043892526b586078a4ca8f4b6c57e32e",
+  "image": "sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070",
+  "records": [
+    {
+      "attempt": 1,
+      "response_id": "resp_031a86b4456d4cd4016b1f6c3f259087d2b7f57b26f8d50ff6",
+      "usage": {
+        "input_tokens": 827,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 0
+        },
+        "output_tokens": 2648,
+        "output_tokens_details": {
+          "reasoning_tokens": 893
+        },
+        "total_tokens": 3475
+      },
+      "exit_code": 0,
+      "test_log": "TAP version 13\n# Subtest: empty expenses\nok 1 - empty expenses\n  ---\n  duration_ms: 1.497544\n  type: 'test'\n  ...\n# Subtest: integer won aggregation\nok 2 - integer won aggregation\n  ---\n  duration_ms: 0.318074\n  type: 'test'\n  ...\n# Subtest: invalid amounts reject\nok 3 - invalid amounts reject\n  ---\n  duration_ms: 1.033688\n  type: 'test'\n  ...\n# Subtest: invalid categories reject\nok 4 - invalid categories reject\n  ---\n  duration_ms: 0.291143\n  type: 'test'\n  ...\n# Subtest: overflow rejects\nok 5 - overflow rejects\n  ---\n  duration_ms: 0.186418\n  type: 'test'\n  ...\n# Subtest: CSV header and rows\nok 6 - CSV header and rows\n  ---\n  duration_ms: 0.382072\n  type: 'test'\n  ...\n# Subtest: empty CSV\nok 7 - empty CSV\n  ---\n  duration_ms: 0.221073\n  type: 'test'\n  ...\n# Subtest: bad CSV rejects\nok 8 - bad CSV rejects\n  ---\n  duration_ms: 0.229007\n  type: 'test'\n  ...\n# Subtest: report deterministic and sorted\nok 9 - report deterministic and sorted\n  ---\n  duration_ms: 0.483061\n  type: 'test'\n  ...\n# Subtest: no input mutation\nok 10 - no input mutation\n  ---\n  duration_ms: 0.40757\n  type: 'test'\n  ...\n1..10\n# tests 10\n# suites 0\n# pass 10\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 65.55906\n"
+    }
+  ],
+  "hashes": {
+    "expense.mjs": "827469f55963c821e8b9596f98161d51df21d675a74d2fa0a81d4b9d94c86afc",
+    "README.md": "1957495f39b2847dc133d9b758513f960734b6f2a0805a2ccc64db7833797e93"
+  }
+}
