@@ -1,0 +1,80 @@
+name: PILOT-008 autonomous product
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['pilot-008/REQUEST.json']
+permissions:
+  contents: read
+concurrency:
+  group: pilot-008-once
+  cancel-in-progress: false
+jobs:
+  develop:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Generate and independently test product
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python3 pilot-008/run.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pilot-008-checkpoint
+          path: ${{ runner.temp }}/pilot008/
+          retention-days: 7
+          if-no-files-found: error
+  publish:
+    needs: develop
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: pilot-001-completed
+          persist-credentials: false
+      - name: Retrieve verified result and immutable acceptance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "1568c3704bd5aedeb2ea50dcd2be2f129caa757f"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name=="pilot-008-checkpoint" and .expired==false)] | if length==1 then .[0].id else error("artifact mismatch") end')
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/pilot008.zip"
+          gh api "repos/$GITHUB_REPOSITORY/contents/pilot-008/ACCEPTANCE.mjs?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/ACCEPTANCE.mjs"
+          python3 - <<'PY'
+          import os,json,pathlib,zipfile,hashlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          dest=pathlib.Path("pilot-008");dest.mkdir()
+          with zipfile.ZipFile(p/"pilot008.zip") as z:
+              report=json.loads(z.read("final/RESULT.json"))
+              assert report["id"]=="PILOT-008-R1" and report["run_id"]==os.environ["GITHUB_RUN_ID"]
+              assert report["base"]=="1568c3704bd5aedeb2ea50dcd2be2f129caa757f"
+              assert 1<=len(report["records"])<=2 and report["records"][-1]["exit_code"]==0
+              acceptance=(p/"ACCEPTANCE.mjs").read_bytes()
+              assert hashlib.sha256(acceptance).hexdigest()==report["acceptance_sha256"]
+              (dest/"ACCEPTANCE.mjs").write_bytes(acceptance)
+              for name in ("expense.mjs","README.md"):
+                  content=z.read("final/"+name)
+                  assert hashlib.sha256(content).hexdigest()==report["hashes"][name]
+                  (dest/name).write_bytes(content)
+              (dest/"RESULT.json").write_text(json.dumps(report,indent=2)+"\n")
+          PY
+      - name: Publish only verified product files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git add -- pilot-008/ACCEPTANCE.mjs pilot-008/expense.mjs pilot-008/README.md pilot-008/RESULT.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = "pilot-008/ACCEPTANCE.mjs pilot-008/README.md pilot-008/RESULT.json pilot-008/expense.mjs "
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'PILOT-008: verified expense reporting product'
+          gh auth setup-git
+          git push origin HEAD:refs/heads/pilot-001-completed
+          git rev-parse HEAD
