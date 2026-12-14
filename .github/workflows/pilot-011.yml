@@ -1,0 +1,36 @@
+name: PILOT-011 cloud concurrency
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['pilot-011/REQUEST.json']
+permissions:
+  contents: read
+jobs:
+  cloud:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Bounded API development and independent test
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import urllib.request,json,os,re,time,pathlib,hashlib
+          start=time.time()
+          payload={"model":"gpt-5.3-codex","input":"Return only a Python expression implementing lambda xs: sum of the squares of even integers in xs. Use exactly the form lambda xs: sum(x*x for x in xs if x%2==0) with optional whitespace. No markdown.","max_output_tokens":512}
+          req=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"],"Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=60) as res: data=json.load(res)
+          s="".join(c["text"] for o in data["output"] if o["type"]=="message" for c in o["content"] if c["type"]=="output_text").strip()
+          assert re.sub(r"\s+","",s)=="lambdaxs:sum(x*xforxinxsifx%2==0)"
+          f=eval(s,{"__builtins__":{"sum":sum}})
+          for xs,want in [([],0),([1,2,3,4],20),([-2,-3,0],4),([1,3],0)]: assert f(xs)==want
+          report={"start_epoch":start,"end_epoch":time.time(),"response_id":data["id"],"usage":data["usage"],"tests":4,"passed":4,"source":s,"sha256":hashlib.sha256(s.encode()).hexdigest()}
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"pilot011";p.mkdir();(p/"RESULT.json").write_text(json.dumps(report,indent=2));print(json.dumps(report))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pilot-011-cloud
+          path: ${{ runner.temp }}/pilot011/
+          retention-days: 7
+          if-no-files-found: error
