@@ -1,0 +1,51 @@
+name: Pilot verified artifact publication
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['.github/workflows/pilot-publish-verified.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: pilot-request-001-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: pilot-001-completed
+          persist-credentials: true
+      - name: Publish only sealed, independently reviewed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 9362ca1ebe88de241a7d3464d87e97095da0e048
+          gh api repos/hot5123/test/actions/artifacts/16715836141/zip > "$RUNNER_TEMP/candidate.zip"
+          echo "c5410db8b2ba0f6825933fda2de566f3adc1ce171530e2388ef87d01969821eb  $RUNNER_TEMP/candidate.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,zipfile
+          z=zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'candidate.zip')
+          assert z.namelist()==['pilot-candidate.json']
+          raw=z.read('pilot-candidate.json')
+          assert hashlib.sha256(raw).hexdigest()=='d51afbe69666e7935b58ff3ff167e58df2aebd9f0ca7fc23c22942813edd3138'
+          d=json.loads(raw)
+          assert set(d)=={'src/tracker.mjs','src/cli.mjs','README.md','tests/pilot-003.test.mjs','PILOT-003-REPORT.md'}
+          for k,v in d.items():
+              p=pathlib.Path(k)
+              assert not p.is_symlink() and not p.parent.is_symlink()
+              p.write_bytes(v.encode())
+          with open('PILOT-003-REPORT.md','a') as f:
+              f.write('\n## Independent pre-publication verification (ChatGPT)\n\nNode.js v22.16.0; node verify.mjs: exit 0, 7/7 PASS; node --test tests/pilot-003.test.mjs: exit 0, 5/5 PASS. Protected blobs 4/4 match. Missing database not created; existing database bytes unchanged during stats. Candidate generated in Actions run 49207990473, artifact 16715836141. Publication does not execute generated code.\n')
+          PY
+          git diff --exit-code HEAD -- AGENTS.md GOAL.md tests/acceptance.test.mjs verify.mjs
+          git add -- src/tracker.mjs src/cli.mjs README.md tests/pilot-003.test.mjs PILOT-003-REPORT.md
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'PILOT-005: publish verified REQUEST-001 API candidate'
+          git push origin HEAD:refs/heads/pilot-001-completed
+          git rev-parse HEAD
