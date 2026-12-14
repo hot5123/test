@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {summarize, parseCsv, renderReport} from './expense.mjs';
+test('empty expenses',()=>assert.deepEqual(summarize([]),{total:0,count:0,byCategory:{}}));
+test('integer won aggregation',()=>assert.deepEqual(summarize([{category:'food',amount:1200},{category:'travel',amount:300},{category:'food',amount:800}]),{total:2300,count:3,byCategory:{food:2000,travel:300}}));
+test('invalid amounts reject',()=>{for(const amount of [-1,0,1.2,NaN,Infinity,'1'])assert.throws(()=>summarize([{category:'food',amount}]));});
+test('invalid categories reject',()=>{for(const category of ['', ' ', '__proto__','constructor',null])assert.throws(()=>summarize([{category,amount:1}]));});
+test('overflow rejects',()=>assert.throws(()=>summarize([{category:'food',amount:Number.MAX_SAFE_INTEGER},{category:'food',amount:1}])));
+test('CSV header and rows',()=>assert.deepEqual(parseCsv('category,amount\r\nfood,100\r\ntravel,200\r\n'),[{category:'food',amount:100},{category:'travel',amount:200}]));
+test('empty CSV',()=>assert.deepEqual(parseCsv('category,amount\n'),[]));
+test('bad CSV rejects',()=>{for(const s of ['x,y\na,1','category,amount\na,-1','category,amount\na,1.5','category,amount\na,','category,amount\na,1,2','category,amount\na,1e3','category,amount\n__proto__,1'])assert.throws(()=>parseCsv(s));});
+test('report deterministic and sorted',()=>assert.equal(renderReport([{category:'travel',amount:200},{category:'food',amount:100}]),'TOTAL 300 KRW | COUNT 2\nfood: 100 KRW\ntravel: 200 KRW\n'));
+test('no input mutation',()=>{const data=Object.freeze([Object.freeze({category:'food',amount:1})]);summarize(data);renderReport(data);});
