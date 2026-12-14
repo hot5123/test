@@ -1,1 +1,1 @@
-export function countPending(tasks) { return tasks.length; }
+export function countPending(tasks) { return tasks.filter(task => task.done === false).length; }
