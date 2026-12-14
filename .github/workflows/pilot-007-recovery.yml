@@ -1,0 +1,79 @@
+name: PILOT-007 interruption recovery
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['.github/workflows/pilot-007-recovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pilot-007-once
+  cancel-in-progress: false
+jobs:
+  recovery:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Exercise actual process termination and durable recovery
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/pilot-007"
+          cd "$RUNNER_TEMP/pilot-007"
+          cat > worker.py <<'PY'
+          import sqlite3, sys, os, time, fcntl
+          with open("worker.lock","a") as lock:
+              try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+              except BlockingIOError: sys.exit(75)
+              db=sqlite3.connect("state.db")
+              db.execute("PRAGMA synchronous=FULL")
+              db.execute("CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,state TEXT NOT NULL,attempts INTEGER NOT NULL)")
+              db.execute("CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY,value INTEGER NOT NULL)")
+              db.executemany("INSERT OR IGNORE INTO tasks VALUES(?,'pending',0)",[(1,),(2,),(3,)])
+              db.commit()
+              for i,state in db.execute("SELECT id,state FROM tasks ORDER BY id").fetchall():
+                  if state=="done": continue
+                  with db: db.execute("UPDATE tasks SET state='running',attempts=attempts+1 WHERE id=?",(i,))
+                  if i==2 and sys.argv[1]=="interrupt":
+                      print("CHECKPOINT_RUNNING_2",flush=True)
+                      time.sleep(60)
+                  with db:
+                      db.execute("INSERT INTO results VALUES(?,?)",(i,i*i))
+                      db.execute("UPDATE tasks SET state='done' WHERE id=?",(i,))
+              db.close()
+          PY
+          python3 - <<'PY'
+          import subprocess,sqlite3,sys,os,signal,time,json,pathlib
+          def snapshot():
+              with sqlite3.connect("state.db") as db:
+                  return {"tasks":db.execute("SELECT * FROM tasks ORDER BY id").fetchall(),"results":db.execute("SELECT * FROM results ORDER BY id").fetchall()}
+          p=subprocess.Popen([sys.executable,"worker.py","interrupt"],stdout=subprocess.PIPE,text=True)
+          try:
+              assert p.stdout.readline().strip()=="CHECKPOINT_RUNNING_2"
+              before=snapshot()
+              assert before["tasks"]==[(1,"done",1),(2,"running",1),(3,"pending",0)]
+              assert before["results"]==[(1,1)]
+              duplicate=subprocess.run([sys.executable,"worker.py","resume"],timeout=5).returncode
+              assert duplicate==75 and snapshot()==before
+              os.kill(p.pid,signal.SIGKILL)
+              killed=p.wait(timeout=5)
+              assert killed==-signal.SIGKILL
+          finally:
+              if p.poll() is None: p.kill(); p.wait()
+          assert snapshot()==before
+          restarted=subprocess.run([sys.executable,"worker.py","resume"],timeout=10)
+          assert restarted.returncode==0
+          after=snapshot()
+          assert after["tasks"]==[(1,"done",1),(2,"done",2),(3,"done",1)]
+          assert after["results"]==[(1,1),(2,4),(3,9)]
+          assert subprocess.run([sys.executable,"worker.py","resume"],timeout=10).returncode==0
+          assert snapshot()==after
+          report={"test":"PILOT-007","scope":"actual SIGKILL of deterministic checkpoint worker; not a live model session or runner cancellation","killed_pid":p.pid,"exit_code":killed,"duplicate_exit_code":duplicate,"before":before,"after":after,"checks":{"durable_checkpoint":True,"duplicate_blocked":True,"actual_sigkill":True,"interrupted_task_resumed":True,"completed_task_not_repeated":True,"all_results_unique":True,"second_resume_idempotent":True},"api_calls":0}
+          pathlib.Path("recovery-report.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pilot-007-recovery-report
+          path: ${{ runner.temp }}/pilot-007/recovery-report.json
+          retention-days: 7
