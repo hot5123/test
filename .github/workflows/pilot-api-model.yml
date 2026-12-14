@@ -1,0 +1,27 @@
+name: Pilot Codex model smoke test
+on:
+  push:
+    branches: [pilot-api-auth-test]
+    paths: ['.github/workflows/pilot-api-model.yml']
+permissions: {}
+concurrency:
+  group: pilot-api-model-smoke
+  cancel-in-progress: false
+jobs:
+  inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Make one bounded Responses API request
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -eu
+          test -n "$OPENAI_API_KEY" || { echo 'BLOCKED: missing API secret'; exit 1; }
+          status=$(curl --silent --show-error --max-time 90 --output "$RUNNER_TEMP/pilot-response.json" --write-out '%{http_code}' --header "Authorization: Bearer $OPENAI_API_KEY" --header 'Content-Type: application/json' --data '{"model":"gpt-5.3-codex","input":"Return exactly PILOT_API_OK and nothing else.","max_output_tokens":128,"reasoning":{"effort":"low"},"store":false}' https://api.openai.com/v1/responses)
+          echo "Responses API HTTP status: $status"
+          jq '{model,status,usage,error_type:.error.type,error_code:.error.code,answer:[.output[]? | select(.type=="message") | .content[]? | select(.type=="output_text") | .text]}' "$RUNNER_TEMP/pilot-response.json"
+          test "$status" = 200
+          jq -e '.status=="completed" and ([.output[]? | select(.type=="message") | .content[]? | select(.type=="output_text") | .text] | join("") | gsub("^\\s+|\\s+$";"") == "PILOT_API_OK")' "$RUNNER_TEMP/pilot-response.json" >/dev/null
+          echo 'MODEL_SMOKE_PASS'
