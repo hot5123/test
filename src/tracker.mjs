@@ -53,6 +53,16 @@ export function execute(args, dbPath) {
   const [command, value] = args;
   if (command === 'list' && args.length === 1) return loadTasks(dbPath);
 
+  if (command === 'stats' && args.length === 1) {
+    const tasks = loadTasks(dbPath);
+    let completed = 0;
+    for (const task of tasks) {
+      if (task.done) completed += 1;
+    }
+    const total = tasks.length;
+    return { total, pending: total - completed, completed };
+  }
+
   if (command === 'add' && args.length === 2) {
     if (typeof value !== 'string' || !value.trim()) throw new Error('A non-empty title is required');
     const tasks = loadTasks(dbPath);
@@ -77,5 +87,5 @@ export function execute(args, dbPath) {
     return task;
   }
 
-  throw new Error('Expected list, add <title> or done <id>');
+  throw new Error('Expected list, stats, add <title> or done <id>');
 }

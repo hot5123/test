@@ -9,15 +9,19 @@ Node.js 22 이상에서 설치 없이 실행합니다. 프로젝트 폴더에서
 ```sh
 node src/cli.mjs tasks.json list
 # []
+node src/cli.mjs tasks.json stats
+# {"total":0,"pending":0,"completed":0}
 node src/cli.mjs tasks.json add "  보고서 작성  "
 # {"id":1,"title":"보고서 작성","done":false}
 node src/cli.mjs tasks.json done 1
 # {"id":1,"title":"보고서 작성","done":true}
+node src/cli.mjs tasks.json stats
+# {"total":1,"pending":0,"completed":1}
 node src/cli.mjs tasks.json list
 # [{"id":1,"title":"보고서 작성","done":true}]
 ```
 
-공백이 있는 제목은 따옴표로 묶습니다. add는 양끝 공백을 제거하고 현재 최대 ID 다음 번호를 부여합니다. list는 ID 오름차순으로 출력합니다. 이미 완료한 ID에 done을 반복해도 결과는 같습니다.
+공백이 있는 제목은 따옴표로 묶습니다. add는 양끝 공백을 제거하고 현재 최대 ID 다음 번호를 부여합니다. list는 ID 오름차순으로 출력합니다. stats는 정수 필드 total, pending, completed를 JSON 객체로 출력합니다. 데이터베이스 파일이 아직 없어도 stats는 0으로 채운 값을 반환합니다. 이미 완료한 ID에 done을 반복해도 결과는 같습니다.
 
 성공하면 표준 출력에 JSON을 씁니다. 잘못된 명령이나 인수, 없는 ID, 손상된 데이터에는 표준 오류로 이유를 알리고 종료 코드 1을 반환합니다.
 
@@ -29,12 +33,13 @@ src/tracker.mjs의 동기 함수 execute(args, dbPath)는 결과 객체 또는 �
 
 ```js
 import { execute } from './src/tracker.mjs';
-console.log(execute(['list'], 'tasks.json'));
+console.log(execute(['stats'], 'tasks.json'));
 ```
 
 ## 검증
 
 ```sh
 node --test tests/acceptance.test.mjs
+node --test tests/pilot-003.test.mjs
 node verify.mjs
 ```
